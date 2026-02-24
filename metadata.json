@@ -1,0 +1,5 @@
+{
+  "name": "IDNP Logistics Monitoring System",
+  "description": "Internal Accounts Receivable and Accounts Payable monitoring system for IDNP GLOBAL LOGISTICS INC., featuring aging summaries and ledger-style tracking.",
+  "requestFramePermissions": []
+}
