@@ -40,7 +40,10 @@ interface APModuleProps {
   onUpdate: (records: APRecord[]) => void;
 }
 
+import { useToast } from '@/context/toast-context';
+
 export default function APModule({ records, onUpdate }: APModuleProps) {
+  const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<APRecord | null>(null);
@@ -100,8 +103,10 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
 
     if (editingRecord) {
       onUpdate(records.map(r => r.id === editingRecord.id ? newRecord : r));
+      showToast('Payable updated successfully', 'success');
     } else {
       onUpdate([newRecord, ...records]);
+      showToast('New payable added successfully', 'success');
     }
 
     setIsModalOpen(false);
@@ -120,6 +125,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
   const handleDelete = (id: string) => {
     if (confirm('Are you sure you want to delete this AP record?')) {
       onUpdate(records.filter(r => r.id !== id));
+      showToast('Payable record deleted', 'warning');
     }
   };
 

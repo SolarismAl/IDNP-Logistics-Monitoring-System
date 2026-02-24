@@ -88,7 +88,10 @@ interface ARModuleProps {
   onUpdate: (records: ARRecord[]) => void;
 }
 
+import { useToast } from '@/context/toast-context';
+
 export default function ARModule({ records, onUpdate }: ARModuleProps) {
+  const { showToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<ARRecord | null>(null);
@@ -179,8 +182,10 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
 
     if (editingRecord) {
       onUpdate(records.map(r => r.id === editingRecord.id ? newRecord : r));
+      showToast('Record updated successfully', 'success');
     } else {
       onUpdate([newRecord, ...records]);
+      showToast('New record added successfully', 'success');
     }
 
     setIsModalOpen(false);
@@ -201,6 +206,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
   const handleDelete = (id: string) => {
     if (confirm('Are you sure you want to delete this record?')) {
       onUpdate(records.filter(r => r.id !== id));
+      showToast('Record deleted', 'warning');
     }
   };
 
@@ -230,6 +236,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
     setIsPaymentModalOpen(false);
     setSelectedRecordForPayment(null);
     setPaymentForm({ date: format(new Date(), 'yyyy-MM-dd'), amount: 0, referenceNo: '' });
+    showToast('Payment added successfully', 'success');
   };
 
   const handleRemovePayment = (paymentId: string) => {
