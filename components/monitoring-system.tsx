@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   BarChart, 
   Bar, 
@@ -27,88 +27,46 @@ import { cn, formatCurrency, calculateDaysOverdue, getAgingRemarks } from '@/lib
 import ARModule, { ARRecord } from './ar-module';
 import APModule, { APRecord } from './ap-module';
 import ReportsModule from './reports-module';
-
-// Initial Data
-const INITIAL_AR: ARRecord[] = [
-  {
-    id: '1',
-    currency: 'PHP',
-    accountHolder: 'IDNP Logistics',
-    billingStatementNo: 'BS-2024-001',
-    invoiceNo: 'INV-1001',
-    arNo: 'AR-5001',
-    invoiceDateReceived: '2024-01-10',
-    salesReferenceNo: 'REF-99',
-    customerName: 'Oceanic Shipping Co.',
-    houseBillOfLading: 'HBL-7788',
-    vatableAmount: 10000,
-    vatAmount: 1200,
-    soaAmount: 11200,
-    invoiceAmount: 11200,
-    paymentTerms: 30,
-    dueDate: '2024-02-09',
-    balanceDue: 11200,
-    paymentStatus: 'Overdue',
-    daysOverdue: 14,
-    agingRemarks: '1-30 Days',
-    payments: []
-  },
-  {
-    id: '2',
-    currency: 'USD',
-    accountHolder: 'IDNP Logistics',
-    billingStatementNo: 'BS-2024-002',
-    invoiceNo: 'INV-1002',
-    arNo: 'AR-5002',
-    invoiceDateReceived: '2024-02-15',
-    salesReferenceNo: 'REF-101',
-    customerName: 'Global Freight Partners',
-    houseBillOfLading: 'HBL-9900',
-    vatableAmount: 2500,
-    vatAmount: 0,
-    soaAmount: 2500,
-    invoiceAmount: 2500,
-    paymentTerms: 15,
-    dueDate: '2024-03-01',
-    balanceDue: 2500,
-    paymentStatus: 'Pending',
-    daysOverdue: 0,
-    agingRemarks: 'Current',
-    payments: []
-  }
-];
-
-const INITIAL_AP: APRecord[] = [
-  {
-    id: 'ap1',
-    currency: 'PHP',
-    supplierName: 'Fuel Logistics Ltd',
-    referenceNo: 'BILL-102',
-    description: 'Vessel Refueling - Port of Manila',
-    amount: 5200.00,
-    dueDate: '2024-03-10',
-    status: 'Pending',
-    daysOverdue: 0,
-    agingRemarks: 'Current'
-  },
-  {
-    id: 'ap2',
-    currency: 'USD',
-    supplierName: 'International Port Services',
-    referenceNo: 'BILL-105',
-    description: 'Docking Fees - Singapore Port',
-    amount: 1500.00,
-    dueDate: '2024-02-20',
-    status: 'Overdue',
-    daysOverdue: 3,
-    agingRemarks: '1-30 Days'
-  }
-];
+import { fetchARRecords, fetchAPRecords, saveARRecord, deleteARRecord, saveAPRecord, deleteAPRecord } from '@/lib/db';
+import { useToast } from '@/context/toast-context';
 
 export default function MonitoringSystem() {
+  const { showToast } = useToast();
   const [view, setView] = useState<'dashboard' | 'ar' | 'ap' | 'reports'>('dashboard');
-  const [arRecords, setArRecords] = useState<ARRecord[]>(INITIAL_AR);
-  const [apRecords, setApRecords] = useState<APRecord[]>(INITIAL_AP);
+  const [arRecords, setArRecords] = useState<ARRecord[]>([]);
+  const [apRecords, setApRecords] = useState<APRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [ar, ap] = await Promise.all([
+          fetchARRecords(),
+          fetchAPRecords()
+        ]);
+        setArRecords(ar);
+        setApRecords(ap);
+      } catch (error: any) {
+        console.error('Failed to load data:', error);
+        showToast('Failed to load data from database', 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadData();
+  }, [showToast]);
+
+  const handleARUpdate = async (records: ARRecord[]) => {
+    // This is a naive approach where we just update the local state.
+    // In a real app, we would call saveARRecord or deleteARRecord for the specific record.
+    // For now, we'll just update the local state to keep the UI responsive,
+    // but the actual DB calls will be handled inside ARModule.
+    setArRecords(records);
+  };
+
+  const handleAPUpdate = async (records: APRecord[]) => {
+    setApRecords(records);
+  };
 
   const stats = useMemo(() => {
     const totalAR_PHP = arRecords.filter(r => r.currency === 'PHP').reduce((sum, t) => sum + t.balanceDue, 0);
@@ -247,7 +205,13 @@ export default function MonitoringSystem() {
 
           {view === 'dashboard' && (
             <>
-              {/* Dashboard Stats */}
+              {loading ? (
+                <div className="flex items-center justify-center h-64">
+                  <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+                </div>
+              ) : (
+                <>
+                  {/* Dashboard Stats */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatCard 
                   title="Receivables" 
@@ -398,12 +362,14 @@ export default function MonitoringSystem() {
                   </div>
                 </div>
               </div>
+                </>
+              )}
             </>
           )}
 
-          {view === 'ar' && <ARModule records={arRecords} onUpdate={setArRecords} />}
+          {view === 'ar' && <ARModule records={arRecords} onUpdate={handleARUpdate} />}
           
-          {view === 'ap' && <APModule records={apRecords} onUpdate={setApRecords} />}
+          {view === 'ap' && <APModule records={apRecords} onUpdate={handleAPUpdate} />}
 
           {view === 'reports' && <ReportsModule arRecords={arRecords} apRecords={apRecords} />}
         </div>

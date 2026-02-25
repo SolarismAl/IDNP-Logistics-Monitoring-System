@@ -41,6 +41,7 @@ interface APModuleProps {
 }
 
 import { useToast } from '@/context/toast-context';
+import { saveAPRecord, deleteAPRecord } from '@/lib/db';
 
 export default function APModule({ records, onUpdate }: APModuleProps) {
   const { showToast } = useToast();
@@ -48,6 +49,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<APRecord | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<Partial<APRecord>>({
     currency: 'PHP',
@@ -82,7 +84,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     const dueDate = formData.dueDate || format(new Date(), 'yyyy-MM-dd');
@@ -95,37 +97,51 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
     const newRecord: APRecord = {
       ...(formData as APRecord),
       currency: formData.currency || 'PHP',
-      id: editingRecord?.id || Math.random().toString(36).substr(2, 9),
+      id: editingRecord?.id || '',
       daysOverdue,
       agingRemarks,
       status,
     };
 
-    if (editingRecord) {
-      onUpdate(records.map(r => r.id === editingRecord.id ? newRecord : r));
-      showToast('Payable updated successfully', 'success');
-    } else {
-      onUpdate([newRecord, ...records]);
-      showToast('New payable added successfully', 'success');
-    }
+    try {
+      const savedRecord = await saveAPRecord(newRecord);
 
-    setIsModalOpen(false);
-    setEditingRecord(null);
-    setFormData({
-      currency: 'PHP',
-      supplierName: '',
-      referenceNo: '',
-      description: '',
-      amount: 0,
-      dueDate: format(new Date(), 'yyyy-MM-dd'),
-      status: 'Pending',
-    });
+      if (editingRecord) {
+        onUpdate(records.map(r => r.id === editingRecord.id ? savedRecord : r));
+        showToast('Payable updated successfully', 'success');
+      } else {
+        onUpdate([savedRecord, ...records]);
+        showToast('New payable added successfully', 'success');
+      }
+
+      setIsModalOpen(false);
+      setEditingRecord(null);
+      setFormData({
+        currency: 'PHP',
+        supplierName: '',
+        referenceNo: '',
+        description: '',
+        amount: 0,
+        dueDate: format(new Date(), 'yyyy-MM-dd'),
+        status: 'Pending',
+      });
+    } catch (error: any) {
+      console.error('Save error:', error);
+      showToast(error.message || 'Failed to save payable', 'error');
+    }
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Are you sure you want to delete this AP record?')) {
-      onUpdate(records.filter(r => r.id !== id));
+  const handleDelete = async () => {
+    if (!recordToDelete) return;
+    try {
+      await deleteAPRecord(recordToDelete);
+      onUpdate(records.filter(r => r.id !== recordToDelete));
       showToast('Payable record deleted', 'warning');
+    } catch (error: any) {
+      console.error('Delete error:', error);
+      showToast(error.message || 'Failed to delete payable', 'error');
+    } finally {
+      setRecordToDelete(null);
     }
   };
 
@@ -211,7 +227,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
                         <button onClick={() => setPreviewImage(record.paymentProofImage!)} className="p-2 text-slate-400 hover:text-rose-600"><ImageIcon size={16} /></button>
                       )}
                       <button onClick={() => { setEditingRecord(record); setFormData(record); setIsModalOpen(true); }} className="p-2 text-slate-400 hover:text-amber-600"><Edit2 size={16} /></button>
-                      <button onClick={() => handleDelete(record.id)} className="p-2 text-slate-400 hover:text-rose-600"><Trash2 size={16} /></button>
+                      <button onClick={() => setRecordToDelete(record.id)} className="p-2 text-slate-400 hover:text-rose-600"><Trash2 size={16} /></button>
                     </div>
                   </td>
                 </tr>
@@ -335,6 +351,29 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
       {previewImage && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-8 bg-slate-900/90 backdrop-blur-md" onClick={() => setPreviewImage(null)}>
           <img src={previewImage} alt="Proof" className="max-w-full max-h-full object-contain rounded-xl shadow-2xl" />
+        </div>
+      )}
+      {/* Delete Record Confirmation Modal */}
+      {recordToDelete && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden p-6">
+            <h2 className="text-xl font-black text-slate-900 mb-2">Delete Payable</h2>
+            <p className="text-slate-500 mb-6">Are you sure you want to delete this record? This action cannot be undone.</p>
+            <div className="flex justify-end gap-3">
+              <button 
+                onClick={() => setRecordToDelete(null)}
+                className="px-6 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleDelete}
+                className="px-6 py-3 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-lg shadow-rose-600/20"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -46,6 +46,7 @@ export interface ARRecord {
   houseBillOfLading: string;
   vatableAmount: number;
   vatAmount: number;
+  nonVatableAmount: number;
   soaAmount: number;
   invoiceAmount: number;
   paymentTerms: number;
@@ -72,6 +73,7 @@ const INITIAL_AR: ARRecord[] = [
     houseBillOfLading: 'HBL-7788',
     vatableAmount: 10000,
     vatAmount: 1200,
+    nonVatableAmount: 0,
     soaAmount: 11200,
     invoiceAmount: 11200,
     paymentTerms: 30,
@@ -89,6 +91,7 @@ interface ARModuleProps {
 }
 
 import { useToast } from '@/context/toast-context';
+import { saveARRecord, deleteARRecord } from '@/lib/db';
 
 export default function ARModule({ records, onUpdate }: ARModuleProps) {
   const { showToast } = useToast();
@@ -98,6 +101,8 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedRecordForPayment, setSelectedRecordForPayment] = useState<ARRecord | null>(null);
+  const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
+  const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
 
   // Payment Form State
   const [paymentForm, setPaymentForm] = useState({
@@ -114,6 +119,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
     paymentTerms: 30,
     vatableAmount: 0,
     vatAmount: 0,
+    nonVatableAmount: 0,
     soaAmount: 0,
     invoiceAmount: 0,
     balanceDue: 0,
@@ -139,12 +145,13 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
       updatedData.dueDate = format(calculateDueDate(date, terms), 'yyyy-MM-dd');
     }
 
-    if (name === 'vatableAmount' || name === 'vatAmount') {
+    if (name === 'vatableAmount' || name === 'vatAmount' || name === 'nonVatableAmount') {
       const vatable = Number(updatedData.vatableAmount) || 0;
       const vat = Number(updatedData.vatAmount) || 0;
-      updatedData.soaAmount = vatable + vat;
-      updatedData.invoiceAmount = vatable + vat;
-      updatedData.balanceDue = vatable + vat;
+      const nonVatable = Number(updatedData.nonVatableAmount) || 0;
+      updatedData.soaAmount = vatable + vat + nonVatable;
+      updatedData.invoiceAmount = vatable + vat + nonVatable;
+      updatedData.balanceDue = vatable + vat + nonVatable;
     }
 
     setFormData(updatedData);
@@ -161,7 +168,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     const dueDate = formData.dueDate || format(calculateDueDate(formData.invoiceDateReceived!, Number(formData.paymentTerms!)), 'yyyy-MM-dd');
@@ -172,7 +179,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
     const newRecord: ARRecord = {
       ...(formData as ARRecord),
       currency: formData.currency || 'PHP',
-      id: editingRecord?.id || Math.random().toString(36).substr(2, 9),
+      id: editingRecord?.id || '',
       dueDate,
       daysOverdue,
       agingRemarks,
@@ -180,37 +187,52 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
       payments: formData.payments || [],
     };
 
-    if (editingRecord) {
-      onUpdate(records.map(r => r.id === editingRecord.id ? newRecord : r));
-      showToast('Record updated successfully', 'success');
-    } else {
-      onUpdate([newRecord, ...records]);
-      showToast('New record added successfully', 'success');
-    }
+    try {
+      const savedRecord = await saveARRecord(newRecord);
 
-    setIsModalOpen(false);
-    setEditingRecord(null);
-    setFormData({
-      currency: 'PHP',
-      accountHolder: 'IDNP GLOBAL LOGISTICS INC.',
-      invoiceDateReceived: format(new Date(), 'yyyy-MM-dd'),
-      paymentTerms: 30,
-      vatableAmount: 0,
-      vatAmount: 0,
-      soaAmount: 0,
-      invoiceAmount: 0,
-      balanceDue: 0,
-    });
+      if (editingRecord) {
+        onUpdate(records.map(r => r.id === editingRecord.id ? savedRecord : r));
+        showToast('Record updated successfully', 'success');
+      } else {
+        onUpdate([savedRecord, ...records]);
+        showToast('New record added successfully', 'success');
+      }
+
+      setIsModalOpen(false);
+      setEditingRecord(null);
+      setFormData({
+        currency: 'PHP',
+        accountHolder: 'IDNP GLOBAL LOGISTICS INC.',
+        invoiceDateReceived: format(new Date(), 'yyyy-MM-dd'),
+        paymentTerms: 30,
+        vatableAmount: 0,
+        vatAmount: 0,
+        nonVatableAmount: 0,
+        soaAmount: 0,
+        invoiceAmount: 0,
+        balanceDue: 0,
+      });
+    } catch (error: any) {
+      console.error('Save error:', error);
+      showToast(error.message || 'Failed to save record', 'error');
+    }
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm('Are you sure you want to delete this record?')) {
-      onUpdate(records.filter(r => r.id !== id));
+  const handleDelete = async () => {
+    if (!recordToDelete) return;
+    try {
+      await deleteARRecord(recordToDelete);
+      onUpdate(records.filter(r => r.id !== recordToDelete));
       showToast('Record deleted', 'warning');
+    } catch (error: any) {
+      console.error('Delete error:', error);
+      showToast(error.message || 'Failed to delete record', 'error');
+    } finally {
+      setRecordToDelete(null);
     }
   };
 
-  const handleAddPayment = (e: React.FormEvent) => {
+  const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRecordForPayment) return;
 
@@ -232,17 +254,23 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
       paymentStatus: status,
     };
 
-    onUpdate(records.map(r => r.id === selectedRecordForPayment.id ? updatedRecord : r));
-    setIsPaymentModalOpen(false);
-    setSelectedRecordForPayment(null);
-    setPaymentForm({ date: format(new Date(), 'yyyy-MM-dd'), amount: 0, referenceNo: '' });
-    showToast('Payment added successfully', 'success');
+    try {
+      const savedRecord = await saveARRecord(updatedRecord);
+      onUpdate(records.map(r => r.id === selectedRecordForPayment.id ? savedRecord : r));
+      setIsPaymentModalOpen(false);
+      setSelectedRecordForPayment(null);
+      setPaymentForm({ date: format(new Date(), 'yyyy-MM-dd'), amount: 0, referenceNo: '' });
+      showToast('Payment added successfully', 'success');
+    } catch (error: any) {
+      console.error('Payment error:', error);
+      showToast(error.message || 'Failed to add payment', 'error');
+    }
   };
 
-  const handleRemovePayment = (paymentId: string) => {
-    if (!selectedRecordForPayment || !confirm('Are you sure you want to remove this payment?')) return;
+  const handleRemovePayment = async () => {
+    if (!selectedRecordForPayment || !paymentToDelete) return;
 
-    const updatedPayments = (selectedRecordForPayment.payments || []).filter(p => p.id !== paymentId);
+    const updatedPayments = (selectedRecordForPayment.payments || []).filter(p => p.id !== paymentToDelete);
     const totalPaid = updatedPayments.reduce((sum, p) => sum + p.amount, 0);
     const newBalance = selectedRecordForPayment.invoiceAmount - totalPaid;
     
@@ -255,8 +283,17 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
       paymentStatus: status,
     };
 
-    onUpdate(records.map(r => r.id === selectedRecordForPayment.id ? updatedRecord : r));
-    setSelectedRecordForPayment(updatedRecord); // Update local state to reflect change in modal
+    try {
+      const savedRecord = await saveARRecord(updatedRecord);
+      onUpdate(records.map(r => r.id === selectedRecordForPayment.id ? savedRecord : r));
+      setSelectedRecordForPayment(savedRecord); // Update local state to reflect change in modal
+      showToast('Payment removed', 'warning');
+    } catch (error: any) {
+      console.error('Remove payment error:', error);
+      showToast(error.message || 'Failed to remove payment', 'error');
+    } finally {
+      setPaymentToDelete(null);
+    }
   };
 
   const openEditModal = (record: ARRecord) => {
@@ -294,6 +331,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
                 paymentTerms: 30,
                 vatableAmount: 0,
                 vatAmount: 0,
+                nonVatableAmount: 0,
                 soaAmount: 0,
                 invoiceAmount: 0,
                 balanceDue: 0,
@@ -407,7 +445,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
                         <Edit2 size={16} />
                       </button>
                       <button 
-                        onClick={() => handleDelete(record.id)}
+                        onClick={() => setRecordToDelete(record.id)}
                         className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
                       >
                         <Trash2 size={16} />
@@ -568,7 +606,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
               </div>
 
               {/* Section 4: Financials */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
                 <div className="space-y-2">
                   <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Vatable Amount</label>
                   <input 
@@ -590,7 +628,17 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Invoice Amount (Auto)</label>
+                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Non-Vatable</label>
+                  <input 
+                    type="number"
+                    name="nonVatableAmount"
+                    value={formData.nonVatableAmount || 0}
+                    onChange={handleInputChange}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Invoice Amount</label>
                   <input 
                     type="number"
                     name="invoiceAmount"
@@ -725,7 +773,7 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
                           <td className="px-4 py-2 text-right font-bold">{formatCurrency(p.amount, selectedRecordForPayment.currency)}</td>
                           <td className="px-4 py-2 text-right">
                             <button 
-                              onClick={() => handleRemovePayment(p.id)}
+                              onClick={() => setPaymentToDelete(p.id)}
                               className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-all"
                             >
                               <Trash2 size={14} />
@@ -798,6 +846,53 @@ export default function ARModule({ records, onUpdate }: ARModuleProps) {
             <X size={24} />
           </button>
           <img src={previewImage} alt="Transaction Slip" className="max-w-full max-h-full object-contain rounded-xl shadow-2xl" />
+        </div>
+      )}
+      {/* Delete Record Confirmation Modal */}
+      {recordToDelete && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden p-6">
+            <h2 className="text-xl font-black text-slate-900 mb-2">Delete Record</h2>
+            <p className="text-slate-500 mb-6">Are you sure you want to delete this record? This action cannot be undone.</p>
+            <div className="flex justify-end gap-3">
+              <button 
+                onClick={() => setRecordToDelete(null)}
+                className="px-6 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleDelete}
+                className="px-6 py-3 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-lg shadow-rose-600/20"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Payment Confirmation Modal */}
+      {paymentToDelete && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden p-6">
+            <h2 className="text-xl font-black text-slate-900 mb-2">Remove Payment</h2>
+            <p className="text-slate-500 mb-6">Are you sure you want to remove this payment? This action cannot be undone.</p>
+            <div className="flex justify-end gap-3">
+              <button 
+                onClick={() => setPaymentToDelete(null)}
+                className="px-6 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleRemovePayment}
+                className="px-6 py-3 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-lg shadow-rose-600/20"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
