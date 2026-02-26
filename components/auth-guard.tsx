@@ -12,7 +12,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
-  const { showToast } = useToast();
+  const { showToast, updateToast } = useToast();
 
   const isConfigured = 
     process.env.NEXT_PUBLIC_SUPABASE_URL && 
@@ -49,6 +49,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       return;
     }
     setAuthLoading(true);
+    const toastId = showToast('Signing in...', 'loading');
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
@@ -56,9 +57,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         password,
       });
       if (error) throw error;
-      showToast('Successfully logged in', 'success');
+      updateToast(toastId, 'Successfully logged in', 'success');
     } catch (error: any) {
-      showToast(error.message || 'Authentication failed', 'error');
+      updateToast(toastId, error.message || 'Authentication failed', 'error');
     } finally {
       setAuthLoading(false);
     }
@@ -83,14 +84,20 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         <div className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
           <div className="p-8 space-y-8">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg">
-                <ShieldCheck className="w-8 h-8 text-white" />
+              <div className="flex justify-center mb-6">
+                <img src="/logo.png" alt="IDnP Global Logistics Inc." className="h-16 object-contain" onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                  e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                }} />
+                <div className="hidden w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center mx-auto shadow-lg">
+                  <ShieldCheck className="w-8 h-8 text-white" />
+                </div>
               </div>
               <h1 className="text-2xl font-bold text-slate-900">
                 Welcome Back
               </h1>
               <p className="text-slate-500 text-sm">
-                Sign in to access the IDNP Monitoring System
+                Sign in to access the IDnP Monitoring System
               </p>
             </div>
 

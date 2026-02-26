@@ -13,7 +13,7 @@ const jetbrainsMono = JetBrains_Mono({
 })
 
 export const metadata = {
-  title: 'IDNP GLOBAL LOGISTICS INC. | A/R & A/P Monitoring',
+  title: 'IDnP GLOBAL LOGISTICS INC. | A/R & A/P Monitoring',
   description: 'Internal monitoring system for Accounts Receivable and Accounts Payable.',
 };
 

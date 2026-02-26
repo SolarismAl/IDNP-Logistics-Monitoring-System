@@ -126,10 +126,19 @@ export default function MonitoringSystem() {
         <div className="max-w-[1400px] mx-auto px-6 lg:px-10">
           <div className="flex flex-col md:flex-row justify-between items-center py-6 gap-6">
             <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-xl shadow-slate-900/20">ID</div>
-              <div>
-                <h1 className="text-lg font-black tracking-tight text-slate-900 leading-none">IDNP GLOBAL LOGISTICS INC.</h1>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Monitoring System</p>
+              <div className="flex items-center justify-center">
+                <img src="/logo.png" alt="IDnP Global Logistics Inc." className="h-16 object-contain" onError={(e) => {
+                  // Fallback if logo.png is not found
+                  e.currentTarget.style.display = 'none';
+                  e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                }} />
+                <div className="hidden flex items-center gap-4">
+                  <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-xl shadow-slate-900/20">ID</div>
+                  <div>
+                    <h1 className="text-lg font-black tracking-tight text-slate-900 leading-none">IDnP GLOBAL LOGISTICS INC.</h1>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Monitoring System</p>
+                  </div>
+                </div>
               </div>
             </div>
 

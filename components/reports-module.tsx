@@ -51,14 +51,14 @@ export default function ReportsModule({ arRecords, apRecords }: ReportsModulePro
     const apWs = XLSX.utils.json_to_sheet(apData);
     XLSX.utils.book_append_sheet(wb, apWs, 'Payables');
 
-    XLSX.writeFile(wb, `IDNP_Logistics_Report_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+    XLSX.writeFile(wb, `IDnP_Logistics_Report_${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
   };
 
   const exportToPDF = () => {
     const doc = new jsPDF();
     
     doc.setFontSize(18);
-    doc.text('IDNP GLOBAL LOGISTICS INC.', 14, 20);
+    doc.text('IDnP GLOBAL LOGISTICS INC.', 14, 20);
     doc.setFontSize(12);
     doc.text('Aging Summary Report', 14, 30);
     doc.text(`Generated on: ${format(new Date(), 'MMMM dd, yyyy')}`, 14, 38);
@@ -93,7 +93,7 @@ export default function ReportsModule({ arRecords, apRecords }: ReportsModulePro
       ]),
     });
 
-    doc.save(`IDNP_Logistics_Report_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+    doc.save(`IDnP_Logistics_Report_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
   };
 
   return (

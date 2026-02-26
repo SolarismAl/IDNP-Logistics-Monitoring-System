@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Search, 
   Plus, 
@@ -10,15 +10,19 @@ import {
   Upload, 
   Image as ImageIcon,
   Filter,
-  AlertCircle
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { format } from 'date-fns';
 import { 
   cn, 
   formatCurrency, 
   calculateDaysOverdue, 
   getAgingRemarks, 
-  deriveStatus 
+  deriveStatus,
+  convertImageToWebP
 } from '@/lib/utils';
 
 export interface APRecord {
@@ -44,8 +48,10 @@ import { useToast } from '@/context/toast-context';
 import { saveAPRecord, deleteAPRecord } from '@/lib/db';
 
 export default function APModule({ records, onUpdate }: APModuleProps) {
-  const { showToast } = useToast();
+  const { showToast, updateToast, removeToast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<APRecord | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -68,19 +74,28 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
     );
   }, [records, searchQuery]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery]);
+
+  const totalPages = Math.ceil(filteredRecords.length / itemsPerPage);
+  const paginatedRecords = filteredRecords.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, paymentProofImage: reader.result as string }));
-      };
-      reader.readAsDataURL(file);
+      try {
+        const webpDataUrl = await convertImageToWebP(file);
+        setFormData(prev => ({ ...prev, paymentProofImage: webpDataUrl }));
+      } catch (error) {
+        console.error('Image conversion error:', error);
+        showToast('Failed to process image', 'error');
+      }
     }
   };
 
@@ -103,15 +118,16 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
       status,
     };
 
+    const toastId = showToast('Saving payable...', 'loading');
     try {
       const savedRecord = await saveAPRecord(newRecord);
 
       if (editingRecord) {
         onUpdate(records.map(r => r.id === editingRecord.id ? savedRecord : r));
-        showToast('Payable updated successfully', 'success');
+        updateToast(toastId, 'Payable updated successfully', 'success');
       } else {
         onUpdate([savedRecord, ...records]);
-        showToast('New payable added successfully', 'success');
+        updateToast(toastId, 'New payable added successfully', 'success');
       }
 
       setIsModalOpen(false);
@@ -127,19 +143,20 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
       });
     } catch (error: any) {
       console.error('Save error:', error);
-      showToast(error.message || 'Failed to save payable', 'error');
+      updateToast(toastId, error.message || 'Failed to save payable', 'error');
     }
   };
 
   const handleDelete = async () => {
     if (!recordToDelete) return;
+    const toastId = showToast('Deleting payable...', 'loading');
     try {
       await deleteAPRecord(recordToDelete);
       onUpdate(records.filter(r => r.id !== recordToDelete));
-      showToast('Payable record deleted', 'warning');
+      updateToast(toastId, 'Payable record deleted', 'warning');
     } catch (error: any) {
       console.error('Delete error:', error);
-      showToast(error.message || 'Failed to delete payable', 'error');
+      updateToast(toastId, error.message || 'Failed to delete payable', 'error');
     } finally {
       setRecordToDelete(null);
     }
@@ -194,7 +211,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRecords.map((record) => (
+              {paginatedRecords.map((record) => (
                 <tr key={record.id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="px-6 py-4">
                     <div className="flex flex-col">
@@ -235,17 +252,78 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
             </tbody>
           </table>
         </div>
-      </div>
-
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-              <h2 className="text-xl font-bold text-slate-900">{editingRecord ? 'Edit Payable' : 'New Payable'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors">
-                <X size={20} />
+        
+        {/* Pagination Controls */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-6 py-4 bg-white border-t border-slate-100 rounded-b-3xl">
+            <div className="flex justify-between flex-1 sm:hidden">
+              <button
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+                className="relative inline-flex items-center px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <button
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+                className="relative inline-flex items-center px-4 py-2 ml-3 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
+              >
+                Next
               </button>
             </div>
+            <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm text-slate-500">
+                  Showing <span className="font-bold text-slate-900">{(currentPage - 1) * itemsPerPage + 1}</span> to <span className="font-bold text-slate-900">{Math.min(currentPage * itemsPerPage, filteredRecords.length)}</span> of{' '}
+                  <span className="font-bold text-slate-900">{filteredRecords.length}</span> results
+                </p>
+              </div>
+              <div>
+                <nav className="inline-flex -space-x-px rounded-lg shadow-sm" aria-label="Pagination">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1}
+                    className="relative inline-flex items-center px-2 py-2 text-slate-400 bg-white border border-slate-200 rounded-l-lg hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <span className="sr-only">Previous</span>
+                    <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                    disabled={currentPage === totalPages}
+                    className="relative inline-flex items-center px-2 py-2 text-slate-400 bg-white border border-slate-200 rounded-r-lg hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <span className="sr-only">Next</span>
+                    <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                  </button>
+                </nav>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+          >
+            <motion.div 
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 20 }}
+              className="bg-white w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            >
+              <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <h2 className="text-xl font-bold text-slate-900">{editingRecord ? 'Edit Payable' : 'New Payable'}</h2>
+                <button onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors">
+                  <X size={20} />
+                </button>
+              </div>
             <form onSubmit={handleSubmit} className="p-8 overflow-y-auto space-y-8">
               <div className="p-4 bg-slate-900 rounded-2xl flex items-center justify-between">
                 <span className="text-white font-bold text-sm">Transaction Currency</span>
@@ -296,7 +374,7 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
                   <div className="grid grid-cols-2 gap-6">
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Amount</label>
-                      <input type="number" name="amount" value={formData.amount || 0} onChange={handleInputChange} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500/20 outline-none font-bold text-rose-600" />
+                      <input type="number" name="amount" value={formData.amount === 0 ? '' : formData.amount} onChange={handleInputChange} required className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-rose-500/20 outline-none font-bold text-rose-600" />
                     </div>
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Due Date</label>
@@ -344,38 +422,67 @@ export default function APModule({ records, onUpdate }: APModuleProps) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        </motion.div>
+        )}
+      </AnimatePresence>
 
-      {previewImage && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-8 bg-slate-900/90 backdrop-blur-md" onClick={() => setPreviewImage(null)}>
-          <img src={previewImage} alt="Proof" className="max-w-full max-h-full object-contain rounded-xl shadow-2xl" />
-        </div>
-      )}
+      <AnimatePresence>
+        {previewImage && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-8 bg-slate-900/90 backdrop-blur-md" 
+            onClick={() => setPreviewImage(null)}
+          >
+            <motion.div 
+              initial={{ scale: 0.95 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0.95 }}
+              className="relative max-w-5xl w-full h-full flex items-center justify-center"
+            >
+              <img src={previewImage} alt="Proof" className="max-w-full max-h-full object-contain rounded-xl shadow-2xl" />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Delete Record Confirmation Modal */}
-      {recordToDelete && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden p-6">
-            <h2 className="text-xl font-black text-slate-900 mb-2">Delete Payable</h2>
-            <p className="text-slate-500 mb-6">Are you sure you want to delete this record? This action cannot be undone.</p>
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setRecordToDelete(null)}
-                className="px-6 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleDelete}
-                className="px-6 py-3 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-lg shadow-rose-600/20"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {recordToDelete && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          >
+            <motion.div 
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, y: 20 }}
+              className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden p-6"
+            >
+              <h2 className="text-xl font-black text-slate-900 mb-2">Delete Payable</h2>
+              <p className="text-slate-500 mb-6">Are you sure you want to delete this record? This action cannot be undone.</p>
+              <div className="flex justify-end gap-3">
+                <button 
+                  onClick={() => setRecordToDelete(null)}
+                  className="px-6 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+                >
+                  Cancel
+                </button>
+                <button 
+                  onClick={handleDelete}
+                  className="px-6 py-3 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-all shadow-lg shadow-rose-600/20"
+                >
+                  Delete
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
